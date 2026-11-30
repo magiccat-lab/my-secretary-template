@@ -37,6 +37,7 @@ try:
     sys.path.insert(0, os.path.join(HOOKS_DIR, ".."))
     from lib import discord_rest                     # noqa: E402
     from lib import discord_progress_state as state  # noqa: E402
+    from lib import discord_threads as threads       # noqa: E402
     _IMPORT_OK = True
 except Exception:
     _IMPORT_OK = False
@@ -59,6 +60,15 @@ def _recover_message_id(transcript_path, chat_id):
     if parsed and str(parsed[0]) == str(chat_id):
         return parsed[1]
     return None
+
+
+def _latest_inbound(transcript_path):
+    """transcriptの直近受信タグの(chat_id, message_id)。無ければNone。"""
+    rows = state.load_transcript_rows(transcript_path)
+    idx = state.find_latest_inbound_index(rows)
+    if idx is None:
+        return None
+    return state.parse_channel_tag(state.text_of(rows[idx]))
 
 
 def _resolve_message_id(tool_name, tool_input, transcript_path, chat_id):
@@ -101,6 +111,10 @@ def main(payload=None):
         return  # 失敗 or 未確認の呼び出しでは状態を進めない
 
     transcript_path = payload.get("transcript_path")
+    # 依頼から立てたスレッド宛の返事は、状態の鍵 (受信した元の ch) に戻す (lib/discord_threads.py)
+    chat_id = threads.inbound_home(chat_id, _latest_inbound(transcript_path))
+    if str(chat_id) != str(tool_input.get("chat_id")):
+        tool_input = {k: v for k, v in tool_input.items() if k != "reply_to"}
     existing = state.load(chat_id)
 
     if existing is None:

@@ -39,6 +39,7 @@ try:
     sys.path.insert(0, os.path.join(HOOKS_DIR, ".."))
     from lib import discord_rest                     # noqa: E402
     from lib import discord_progress_state as state  # noqa: E402
+    from lib import discord_threads as threads       # noqa: E402
     _IMPORT_OK = True
 except Exception:
     _IMPORT_OK = False
@@ -56,8 +57,10 @@ BLOCK_REASON = (
 )
 
 
-def _delivered_after(rows, start, chat_id):
+def _delivered_after(rows, start, chat_id, also=None):
     """start以降で、chat_id宛のreply/edit_messageが確認できる形で配信されたか。
+
+    also: chat_id の代わりに数える宛先 (依頼から立てたスレッド。2026-10-15)。
 
     tool_use(id, name, input.chat_id) と、それに対応するtool_result(tool_use_id)を
     時系列に追い、state.is_deliveredがTrueになるtool_resultが1つでもあればTrue。
@@ -73,7 +76,7 @@ def _delivered_after(rows, start, chat_id):
                 continue
             if b.get("type") == "tool_use" and b.get("name") in REPLY_TOOLS:
                 tool_input = b.get("input") or {}
-                if str(tool_input.get("chat_id")) == str(chat_id):
+                if str(tool_input.get("chat_id")) in ({str(chat_id)} | {str(x) for x in (also or ()) if x}):
                     pending[b.get("id")] = b.get("name")
             elif b.get("type") == "tool_result":
                 tuid = b.get("tool_use_id")
@@ -129,7 +132,8 @@ def _finalize(chat_id, message_id):
 
     pmid = done_state.get("progress_message_id")  # _claim_doneの中でロック付きで読んだ値
     if pmid:
-        discord_rest.delete(chat_id, pmid)  # 直接も消す(editorが既に落ちている場合の保険。冪等)
+        # 吹き出しはスレッドに出している事がある (editor が progress_chat_id に書く)
+        discord_rest.delete(done_state.get("progress_chat_id") or chat_id, pmid)  # 直接も消す(editorが既に落ちている場合の保険。冪等)
 
     state.clear_if_owned(chat_id, message_id)  # 消す直前にもmessage_id一致を再確認する
 
@@ -156,12 +160,17 @@ def main(payload=None):
         return
     chat_id, message_id = parsed
 
-    delivered = _delivered_after(rows, start, chat_id)
+    thread_id = threads.thread_for(chat_id, message_id)
+    delivered = _delivered_after(rows, start, chat_id, also=(thread_id,))
 
     if not delivered:
         if _guard_enabled() and not payload.get("stop_hook_active"):
             print(json.dumps({"decision": "block", "reason": BLOCK_REASON}, ensure_ascii=False))
         return
+
+    # スレッドなら、この受信メッセージの✅を閉じる合図として見張る (lib/discord_threads.py)
+    if message_id and threads.add_close_target(chat_id, message_id):
+        threads.spawn_closer()
 
     # ここから先は進行表示の後始末(配信は確定している)。フラグで丸ごと無効化できる
     if not _enabled():

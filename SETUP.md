@@ -804,6 +804,10 @@ python3 ~/secretary/integrations/gcal/gcal_today.py
    - Read Message History
    - Add Reactions
    - Use Slash Commands
+   - Create Public Threads
+   - Send Messages in Threads
+   - Manage Threads
+   （下の 3 つは依頼ごとのスレッド用。`docs/discord_threads.md`）
 9. 下に出てくる URL をコピーしてブラウザで開く
 10. 自分のサーバーを選んで **「認証」** → bot がサーバーに参加する
 
@@ -829,6 +833,10 @@ chmod 600 ~/.claude/channels/discord/.env
 > まとめてあります。
 
 ### チャンネルとフォーラムの設計（おすすめ）
+
+> 💡 話しかけたメッセージごとに秘書がスレッドを立て、返事はその中に出ます（既定でオン）。
+> 終わったら元のメッセージの ✅ を押すと閉じます。止めたい時は `.env` の
+> `DISCORD_AUTO_THREAD_CHANNEL_IDS=` を空にします（`docs/discord_threads.md`）。
 
 サーバーを作ったら、どんな箱を置くか少しだけ設計しておくと、秘書が格段に使いやすく
 なります。最初は `random` 1 個でも動くので、必要になったら足していけば OK です。

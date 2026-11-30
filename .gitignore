@@ -15,3 +15,5 @@ node_modules/
 .DS_Store
 data/discord_progress/
 data/logs/
+data/discord_threads/
+data/discord_emoji.json

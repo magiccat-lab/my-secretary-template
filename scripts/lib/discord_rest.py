@@ -108,8 +108,27 @@ def _request(method, url, token, json_body=None, retry=True):
     return r
 
 
+def _fuda_name(emoji):
+    """札 (data/discord_emoji.json) があれば fuda_x:id に替える。無い ・ 読めない時は元のまま。"""
+    try:
+        from lib import discord_emoji  # noqa: PLC0415
+        return discord_emoji.reaction_name(emoji)
+    except Exception:
+        return emoji
+
+
 def react(chat_id, message_id, emoji):
-    """chat_id(=channel_id)のmessage_idにemojiでリアクションを付ける。成功でTrue。"""
+    """chat_id(=channel_id)のmessage_idにemojiでリアクションを付ける。成功でTrue。
+
+    札 (紙の札の絵文字) が上げてあればそちらで付け、札で失敗したら標準の絵文字で付け直す。
+    """
+    name = _fuda_name(emoji)
+    if name != emoji and _react_raw(chat_id, message_id, name):
+        return True
+    return _react_raw(chat_id, message_id, emoji)
+
+
+def _react_raw(chat_id, message_id, emoji):
     try:
         token = load_token()
         if not token:
@@ -129,6 +148,15 @@ def react(chat_id, message_id, emoji):
 
 
 def unreact(chat_id, message_id, emoji):
+    """自分が付けたリアクションを外す。札で付けた分と標準の絵文字の分の両方を外す。"""
+    name = _fuda_name(emoji)
+    ok = _unreact_raw(chat_id, message_id, emoji)
+    if name != emoji:
+        ok = _unreact_raw(chat_id, message_id, name) or ok
+    return ok
+
+
+def _unreact_raw(chat_id, message_id, emoji):
     """自分が付けたリアクションを外す(DELETE .../reactions/{emoji}/@me)。成功でTrue。"""
     try:
         token = load_token()
@@ -207,3 +235,62 @@ def delete(chat_id, message_id):
     except Exception as e:
         _log(f"delete例外: {e}")
         return False
+
+
+# --- スレッド (lib/discord_threads.py) と閉じる見張り (discord_thread_closer.py) 用 ---
+
+def request_json(method, path, json_body=None):
+    """API を呼んで (status, JSON か None) を返す。通信できなければ (None, None)。"""
+    try:
+        token = load_token()
+        if not token:
+            _log(f"{method} {path}: token無し")
+            return None, None
+        r = _request(method, f"{API_BASE}{path}", token, json_body=json_body)
+        if r is None:
+            return None, None
+        try:
+            body = r.json() if r.content else None
+        except Exception:
+            body = None
+        if r.status_code >= 400:
+            _log(f"{method} {path}: status={r.status_code} body={getattr(r, 'text', '')[:200]}")
+        return r.status_code, body
+    except Exception as e:
+        _log(f"{method} {path} 例外: {e}")
+        return None, None
+
+
+# 「このメッセージにはもうスレッドがある」(2 本の bot が同時に立てた時など)
+THREAD_ALREADY_EXISTS = 160004
+
+
+def create_thread(chat_id, message_id, name, auto_archive_minutes=1440):
+    """message_id のメッセージからスレッドを立てる。(status, thread_id か None)。
+
+    もう立っていれば、そのスレッド (id は元のメッセージと同じ) を返す。
+    """
+    status, body = request_json("POST", f"/channels/{chat_id}/messages/{message_id}/threads",
+                                {"name": (name or "依頼")[:100], "auto_archive_duration": auto_archive_minutes})
+    if status in (200, 201) and isinstance(body, dict) and body.get("id"):
+        return status, str(body["id"])
+    if status == 400 and isinstance(body, dict) and body.get("code") == THREAD_ALREADY_EXISTS:
+        return status, str(message_id)
+    return status, None
+
+
+def archive_thread(thread_id):
+    """スレッドを閉じる (archive)。(status, 成功か)。404 = もう無い。"""
+    status, _ = request_json("PATCH", f"/channels/{thread_id}", {"archived": True})
+    return status, status in (200, 201)
+
+
+def reaction_user_ids(chat_id, message_id, emoji):
+    """message_id に emoji を付けた人の id の list。取れなければ None。"""
+    q = urllib.parse.quote(emoji, safe="")
+    status, body = request_json("GET", f"/channels/{chat_id}/messages/{message_id}/reactions/{q}?limit=100")
+    if status == 200 and isinstance(body, list):
+        return [str(u.get("id")) for u in body if isinstance(u, dict)]
+    if status == 404:
+        return []
+    return None

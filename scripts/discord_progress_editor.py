@@ -22,6 +22,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib import discord_rest                     # noqa: E402
 from lib import discord_progress_state as state  # noqa: E402
+from lib import discord_threads as threads       # noqa: E402
 
 DEFAULT_FIRST_DELAY_SEC = 30.0
 DEFAULT_INTERVAL_SEC = 60.0
@@ -71,10 +72,10 @@ def _should_continue(st, my_pid):
     return True
 
 
-def _handle_timeout(chat_id, message_id, last_pmid, elapsed_min):
+def _handle_timeout(chat_id, message_id, last_pmid, elapsed_min, bubble_chat=None):
     """MAX_MINUTES到達時の後始末。⚠️を出して状態ファイルを消す(孤児化対策)。"""
     if last_pmid:
-        discord_rest.edit(chat_id, last_pmid, format_stalled_text(elapsed_min))
+        discord_rest.edit(bubble_chat or chat_id, last_pmid, format_stalled_text(elapsed_min))
     if message_id:
         discord_rest.react(chat_id, message_id, "⚠️")
     state.clear(chat_id)
@@ -113,7 +114,9 @@ def main():
     expected_message_id = st.get("message_id")
     gen_before = st.get("generation")
 
-    pmid = discord_rest.post(chat_id, format_progress_text(name, 0))
+    # 依頼からスレッドを立ててあれば、吹き出しはスレッドの中に出す (元の ch を散らかさない)
+    bubble_chat = threads.reply_chat(chat_id, expected_message_id or message_id)
+    pmid = discord_rest.post(bubble_chat, format_progress_text(name, 0))
     if pmid:
         # A2対策: post()中にStop側がstateを消す/進める競合がありうるので、
         # 書き戻しはflock付きのupdate()で「投稿前と状態が変わっていないか」を
@@ -131,6 +134,7 @@ def main():
             if current.get("generation") != gen_before:
                 return None
             current["progress_message_id"] = pmid
+            current["progress_chat_id"] = bubble_chat
             return current
 
         saved = state.update(chat_id, _attach_pmid)
@@ -139,7 +143,7 @@ def main():
         else:
             print(f"[editor] chat_id={chat_id}: 投稿直後にstateが変わったのでbubbleを消して終了",
                   flush=True)
-            discord_rest.delete(chat_id, pmid)
+            discord_rest.delete(bubble_chat, pmid)
             return
     else:
         print(f"[editor] chat_id={chat_id}: 進行バブルの投稿に失敗", flush=True)
@@ -150,7 +154,7 @@ def main():
 
         if not _should_continue(st, my_pid):
             if last_pmid:
-                discord_rest.delete(chat_id, last_pmid)
+                discord_rest.delete(bubble_chat, last_pmid)
             print(f"[editor] chat_id={chat_id}: 終了条件を検知、bubble削除して終了", flush=True)
             return
 
@@ -159,12 +163,12 @@ def main():
         elapsed_min = int((time.time() - started_at) // 60)
 
         if elapsed_min >= max_minutes:
-            _handle_timeout(chat_id, message_id, last_pmid, elapsed_min)
+            _handle_timeout(chat_id, message_id, last_pmid, elapsed_min, bubble_chat)
             print(f"[editor] chat_id={chat_id}: MAX_MINUTES到達、停滞警告して終了", flush=True)
             return
 
         if last_pmid:
-            discord_rest.edit(chat_id, last_pmid, format_progress_text(name, elapsed_min))
+            discord_rest.edit(bubble_chat, last_pmid, format_progress_text(name, elapsed_min))
 
 
 if __name__ == "__main__":

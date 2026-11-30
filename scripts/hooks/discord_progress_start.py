@@ -12,7 +12,13 @@
 最初のreply/edit_message成功時に同じ状態を作ってeditorも起動するので、
 進行表示の正しさはこのhookに依存しない(📨が少し遅れて▶から始まるだけ)。
 
-UserPromptSubmitのstdoutはモデルのcontextに注入されるため、何も出力しない。
+2026-10-15: スレッド (lib/discord_threads.py)。DISCORD_AUTO_THREAD_CHANNEL_IDS の ch の
+依頼なら、ここで受信メッセージからスレッドを立て、「返事はこのスレッドに」を
+additionalContext でモデルに渡す。ここが発火しなくても PreToolUse の
+discord_thread_route.py が最初の reply の宛先をスレッドへ替える。
+
+UserPromptSubmitのstdoutはモデルのcontextに注入されるため、スレッドを立てた時の
+案内(JSON)以外は何も出力しない。
 失敗しても必ずexit 0(モデルのターンを止めない)。lib importが失敗しても
 (requestsが無い等)ImportErrorを外に漏らさずno-opにする。
 """
@@ -24,6 +30,7 @@ try:
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
     from lib import discord_rest                     # noqa: E402
     from lib import discord_progress_state as state  # noqa: E402
+    from lib import discord_threads as threads       # noqa: E402
     _IMPORT_OK = True
 except Exception:
     _IMPORT_OK = False
@@ -42,17 +49,31 @@ def main(payload=None):
         except Exception:
             return
 
-    if not _enabled():
-        return
-
     prompt = payload.get("prompt") or ""
     parsed = state.parse_channel_tag(prompt)
     if not parsed:
         return
     chat_id, message_id = parsed
 
+    thread_id = threads.ensure_thread(chat_id, message_id, threads.thread_name(prompt))
+    if threads.open_threads():
+        threads.spawn_closer()  # 再起動などで見張りが止まっていたら起こし直す
+    if thread_id:
+        print(json.dumps({"hookSpecificOutput": {
+            "hookEventName": "UserPromptSubmit",
+            "additionalContext": thread_hint(thread_id),
+        }}, ensure_ascii=False))
+
+    if not _enabled():
+        return
     discord_rest.react(chat_id, message_id, "📨")
     state.ensure_started(chat_id, message_id)
+
+
+def thread_hint(thread_id):
+    return (f"[スレッド] この依頼のスレッドを立てた。返事は reply の chat_id を {thread_id} にして"
+            "スレッドの中に出す (reply_to は付けない)。スレッドの中の自分の返事を edit_message で直す時も"
+            "同じ chat_id。元のメッセージは元の ch にあるので、そこへの react は元の chat_id のまま。")
 
 
 if __name__ == "__main__":
