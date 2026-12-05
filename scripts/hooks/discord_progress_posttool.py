@@ -120,6 +120,10 @@ def main(payload=None):
     if existing is None:
         # 新規。ensure_started自体がflockで二重作成を防ぐ(B1)
         message_id = _resolve_message_id(tool_name, tool_input, transcript_path, chat_id)
+        if not message_id and transcript_path and os.path.exists(transcript_path):
+            # この ch には受信が無い = 秘書の方から書いた (作った ch への投稿 ・ リマインドなど)。
+            # 待っている人がいないので進行表示を始めない (始めると誰も止めず 90 分後に偽の停止警告が出る)
+            return
         state.ensure_started(chat_id, message_id)
     else:
         # A3: ownership確認。この呼び出しが既存状態と同じmessage_idのものだと

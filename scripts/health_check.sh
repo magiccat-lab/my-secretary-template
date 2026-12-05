@@ -191,6 +191,8 @@ if [ "$failures" -ge "$MAX_FAILURES" ]; then
     response=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "$WEBHOOK_URL")
     if [ "$response" = "200" ]; then
         log "再起動成功"
+        # 落ちていた間の発言は届かないので、新しいセッションに拾い直しを頼む (AGENTS.md「再起動のあと」)
+        echo "resumed! (自動再起動) — python3 scripts/discord_missed.py で返事の無い発言を見て、あれば答えてください" | base64 >> /tmp/claude_queue.txt
     else
         log "再起動失敗 - 手動確認が必要"
         notify_discord_direct "🚨 secretary再起動失敗。手動確認してください"

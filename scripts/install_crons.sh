@@ -37,6 +37,7 @@ $MARKER_BEGIN
 */2 * * * * /usr/bin/python3 $SECRETARY_DIR/scripts/session_watchdog.py >> /tmp/session_watchdog.log 2>&1
 30 6,22 * * * /usr/bin/python3 $SECRETARY_DIR/scripts/task_remind.py >> /tmp/task_remind.log 2>&1
 0 3 * * * /bin/bash $SECRETARY_DIR/scripts/restart.sh >> /tmp/restart.log 2>&1
+@reboot sleep 60 && /bin/bash $SECRETARY_DIR/scripts/restart.sh >> /tmp/restart.log 2>&1
 50 23 * * * /usr/bin/python3 $SECRETARY_DIR/scripts/integrations/notion/discord_log_to_library.py >> /tmp/discord_log_to_library.log 2>&1
 $MARKER_END
 EOF

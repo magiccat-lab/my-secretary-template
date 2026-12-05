@@ -74,7 +74,7 @@ fi
 # 4. handoff 再開シグナル（webhook ready確認後に投入）
 for i in $(seq 1 15); do
     if curl -fsS --max-time 2 "http://localhost:${WEBHOOK_PORT}/health" > /dev/null 2>&1; then
-        queue_message "/tmp/claude_queue.txt" "resumed! (nightly restart) — data/handoff.md を読んでください"
+        queue_message "/tmp/claude_queue.txt" "resumed! (restart) — data/handoff.md を読んでから python3 scripts/discord_missed.py で返事の無い発言を見て、あれば答えてください"
         log "再起動 OK"
         discord_send "$CH_NOTIFY" "再起動 完了"
         break

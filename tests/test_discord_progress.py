@@ -596,6 +596,20 @@ class TestStartPosttoolTurnEndFlow(RestPatchedTestCase):
         st = state.load(chat_id)
         self.assertEqual(st["message_id"], message_id)
 
+    def test_posttool_does_not_start_bubble_for_post_to_chat_without_inbound(self):
+        # 受信は別の ch。秘書が自分で作った ch に書いた時は進行表示を始めない (偽の停止警告の元)
+        rows = [row_user(channel_tag("100000000000000111", "100000000000000222", body="作って"))]
+        path = self.write_transcript(rows)
+        new_ch = "100000000000000999"
+        posttool_hook.main({
+            "tool_name": REPLY_TOOL,
+            "tool_input": {"chat_id": new_ch, "text": "待機表のまとめ"},
+            "tool_response": {"content": [{"type": "text", "text": reply_success_text("9")}]},
+            "transcript_path": path,
+        })
+        self.assertIsNone(state.load(new_ch))
+        self.assertEqual(self.spawned, [])
+
     def test_posttool_skips_reactions_when_message_id_unknown(self):
         chat_id = "100000000000000555"
         posttool_hook.main({
