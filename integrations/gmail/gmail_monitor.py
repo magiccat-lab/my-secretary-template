@@ -138,7 +138,7 @@ def main() -> None:
     service = None
     for attempt in range(3):
         try:
-            creds = Credentials.from_authorized_user_file(TOKEN, SCOPES)
+            creds = Credentials.from_authorized_user_file(TOKEN)
             if creds.expired and creds.refresh_token:
                 creds.refresh(Request())
                 with open(TOKEN, "w") as f:
